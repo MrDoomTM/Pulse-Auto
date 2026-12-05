@@ -43,7 +43,6 @@ except ImportError:
 SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pulse_settings.json")
 STATS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pulse_stats.json")
 
-# Темы — с более мягкими border
 THEMES = {
     "dark":   {"name":"Тёмная","bg":"#0b0b0e","card":"#131318","card2":"#191921","fg":"#e8e8ef","muted":"#6a6a7a",
                "btn":"#1e1e26","btn_hover":"#2a2a34","entry":"#0f0f14","accent":"#5b9dff",
@@ -88,18 +87,11 @@ KEY_OPTIONS = {"Space": win32con.VK_SPACE, "W":0x57, "A":0x41, "S":0x53, "D":0x4
                "E":0x45, "Q":0x51, "R":0x52, "F":0x46}
 
 
-def is_winter():
-    return time.localtime().tm_mon in (12, 1, 2)
-
-
 def hex_to_rgb(h):
     h = h.lstrip("#")
     return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
 
 
-# ============================================================
-# SNOW OVERLAY (без изменений, только компактнее)
-# ============================================================
 class SnowOverlay:
     def __init__(self, root):
         self.root = root
@@ -438,7 +430,7 @@ class PulseAuto:
             "hotkey_start": "F6", "hotkey_stop": "F7",
             "duration": 0, "window_hwnd": 0, "window_title": "",
             "background": "", "bg_dim": 0.30, "theme": "dark",
-            "snow_intensity": "medium", "snow_ignore_season": False,
+            "snow_intensity": "medium",
             "start_delay": 0, "sound_enabled": False, "total_count": 0,
             "custom_colors": {
                 "bg":"#0b0b0e","card":"#131318","card2":"#191921","fg":"#e8e8ef","muted":"#6a6a7a",
@@ -465,7 +457,6 @@ class PulseAuto:
         self.bind_start_var = tk.StringVar(value=s.get("hotkey_start","F6"))
         self.bind_stop_var = tk.StringVar(value=s.get("hotkey_stop","F7"))
         self.snow_intensity_var = tk.StringVar(value=s.get("snow_intensity","medium"))
-        self.snow_ignore_var = tk.BooleanVar(value=bool(s.get("snow_ignore_season", False)))
         self.start_delay_var = tk.IntVar(value=int(s.get("start_delay",0)))
         self.sound_enabled_var = tk.BooleanVar(value=bool(s.get("sound_enabled",False)))
 
@@ -485,9 +476,6 @@ class PulseAuto:
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.log_event("Программа запущена", "info")
 
-    # ============================================================
-    # ИКОНКА ДЛЯ ТРЕЯ — squircle + молния + pulse-точки
-    # ============================================================
     def _build_tray_icon(self):
         if not HAS_PIL: return None
         try:
@@ -495,8 +483,6 @@ class PulseAuto:
             img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
             C = self.C()
             accent_rgb = hex_to_rgb(C["accent"])
-
-            # Gradient squircle — от accent к darker
             grad = Image.new("RGBA", (size, size), (0, 0, 0, 0))
             gd = ImageDraw.Draw(grad)
             for i in range(size):
@@ -505,55 +491,34 @@ class PulseAuto:
                 g = int(accent_rgb[1] * (1 - t * 0.45))
                 b = int(accent_rgb[2] * (1 - t * 0.45))
                 gd.line([(0, i), (size, i)], fill=(r, g, b, 255))
-
-            # Squircle маска
             mask = Image.new("L", (size, size), 0)
             md = ImageDraw.Draw(mask)
             md.rounded_rectangle((8, 8, size-8, size-8), radius=60, fill=255)
             img.paste(grad, (0, 0), mask)
-
-            # Тонкая внутренняя окантовка (glow)
             border = Image.new("RGBA", (size, size), (0, 0, 0, 0))
             bd = ImageDraw.Draw(border)
             bd.rounded_rectangle((10, 10, size-10, size-10), radius=58,
                                   outline=(255, 255, 255, 60), width=2)
             img = Image.alpha_composite(img, border)
-
-            # Молния — белая, с лёгким свечением
             bolt_layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
             bl = ImageDraw.Draw(bolt_layer)
             cx = size // 2
-            bolt = [
-                (cx + 22, 50),
-                (cx - 52, 135),
-                (cx - 8, 135),
-                (cx - 18, 210),
-                (cx + 56, 118),
-                (cx + 12, 118),
-                (cx + 30, 50),
-            ]
+            bolt = [(cx + 22, 50),(cx - 52, 135),(cx - 8, 135),(cx - 18, 210),
+                    (cx + 56, 118),(cx + 12, 118),(cx + 30, 50)]
             bl.polygon(bolt, fill=(255, 255, 255, 255))
-            # Glow вокруг молнии
             glow = bolt_layer.filter(ImageFilter.GaussianBlur(6))
             img = Image.alpha_composite(img, glow)
             img = Image.alpha_composite(img, bolt_layer)
-
-            # Маленькие "pulse" точки в углу (символ пульса/скорости)
             pd = ImageDraw.Draw(img)
             pd.ellipse((size-56, size-56, size-44, size-44), fill=(255, 255, 255, 220))
             pd.ellipse((size-72, size-52, size-64, size-44), fill=(255, 255, 255, 140))
             pd.ellipse((size-82, size-50, size-76, size-44), fill=(255, 255, 255, 80))
-
             return img.resize((64, 64), Image.Resampling.LANCZOS)
         except Exception as e:
             print("icon:", e); return None
 
-    # ============================================================
-    # ЖУРНАЛ И СТАТИСТИКА
-    # ============================================================
     def log_event(self, text, etype="info"):
-        entry = {"ts": datetime.now().isoformat(timespec="seconds"),
-                 "text": text, "type": etype}
+        entry = {"ts": datetime.now().isoformat(timespec="seconds"), "text": text, "type": etype}
         self.event_log.append(entry)
         if len(self.event_log) > 1000: self.event_log = self.event_log[-1000:]
         try: self._append_log_to_widget(entry)
@@ -561,7 +526,6 @@ class PulseAuto:
 
     def _append_log_to_widget(self, entry):
         if not hasattr(self, "log_text"): return
-        C = self.C()
         try:
             self.log_text.config(state="normal")
             ts = entry["ts"].replace("T", " ")
@@ -619,7 +583,6 @@ class PulseAuto:
             w = c.winfo_width(); h = c.winfo_height()
         except Exception: return
         if w < 100 or h < 100: return
-
         pad_l, pad_r, pad_t, pad_b = 36, 12, 18, 22
         cw = w - pad_l - pad_r; ch = h - pad_t - pad_b
         today = datetime.now().strftime("%Y-%m-%d")
@@ -627,14 +590,12 @@ class PulseAuto:
         max_v = max(hours.values()) if hours else 0
         if max_v == 0: max_v = 4
         bar_w = cw / 24
-
         for i in range(5):
             y = pad_t + ch * i / 4
             c.create_line(pad_l, y, w - pad_r, y, fill=C["border"], dash=(1, 3))
             val = int(max_v * (4 - i) / 4)
             c.create_text(pad_l - 6, y, text=str(val),
                           fill=C["muted"], font=("Segoe UI", 8), anchor="e")
-
         for hour in range(24):
             v = hours.get(str(hour), 0)
             bh = (v / max_v) * ch if max_v > 0 else 0
@@ -648,7 +609,6 @@ class PulseAuto:
                 c.create_text(pad_l + hour * bar_w + bar_w / 2,
                               h - 10, text=f"{hour:02d}",
                               fill=C["muted"], font=("Segoe UI", 8))
-
         total = sum(hours.values())
         c.create_text(w // 2, 8, text=f"{total} кликов сегодня",
                       fill=C["muted"], font=("Segoe UI", 8))
@@ -662,13 +622,9 @@ class PulseAuto:
             self._draw_chart()
         except Exception: pass
 
-    # ============================================================
-    # ТРЕЙ
-    # ============================================================
     def minimize_to_tray(self):
         if not HAS_TRAY:
-            messagebox.showwarning("Трей",
-                "pystray не установлен.\n\nУстановите: pip install pystray")
+            messagebox.showwarning("Трей", "pystray не установлен.\n\nУстановите: pip install pystray")
             return
         if self._in_tray: return
         try:
@@ -716,17 +672,8 @@ class PulseAuto:
             self.root.destroy()
         except Exception: pass
 
-    # ============================================================
-    # ЗАГРУЗКА
-    # ============================================================
     def _auto_snow_start(self):
-        if not self._snow_allowed():
-            self.settings["snow_intensity"] = "off"; self.snow_intensity_var.set("off"); return
         self.snow.start(self.settings.get("snow_intensity","medium"))
-
-    def _snow_allowed(self):
-        if self.settings.get("snow_ignore_season"): return True
-        return is_winter()
 
     def load_settings(self):
         try:
@@ -792,7 +739,6 @@ class PulseAuto:
         self._update_mode_btn_styles()
         self._update_quick_mode_btns()
         self._update_quick_mouse_btns()
-        # Обновляем теги лога
         if hasattr(self, "log_text"):
             try:
                 self.log_text.tag_config("ts", foreground=C["muted"])
@@ -934,16 +880,11 @@ class PulseAuto:
         except Exception: pass
         return ""
 
-    # ============================================================
-    # ГЛАВНЫЙ UI — МИНИМАЛИЗМ
-    # ============================================================
     def build_ui(self):
         C = self.C()
-
         self.bg_canvas = tk.Canvas(self.root, highlightthickness=0, bd=0, bg=C["bg"])
         self.bg_canvas.place(x=0, y=0, relwidth=1, relheight=1)
 
-        # HEADER — минимальный
         header = tk.Frame(self.root, bg=C["bg"])
         header.pack(fill="x", padx=24, pady=(16, 8))
         self.reg(header, "bg")
@@ -954,7 +895,6 @@ class PulseAuto:
         self.title_label.pack(side="left")
         self.reg(self.title_label, "bg")
 
-        # Кнопки трей / снег / настройки — текстовые, минимальные
         self.settings_btn = tk.Button(header, text="Настройки", command=self.toggle_settings,
                                         font=("Segoe UI", 9), relief="flat", bd=0,
                                         cursor="hand2", padx=12, pady=6,
@@ -980,7 +920,6 @@ class PulseAuto:
         self._hover_text(self.snow_toggle_btn, C["btn"], C["btn_hover"], C["muted"], C["fg"])
         self._update_snow_toggle_btn()
 
-        # MAIN AREA — две колонки
         self.main_area = tk.Frame(self.root, bg=C["bg"])
         self.main_area.pack(fill="both", expand=True, padx=24, pady=(4, 16))
         self.reg(self.main_area, "bg")
@@ -999,7 +938,6 @@ class PulseAuto:
 
         self.settings_outer = None
         self._settings_built = False
-
         self.refresh_windows()
         self.update_info()
 
@@ -1014,7 +952,6 @@ class PulseAuto:
         inner.pack(fill="both", expand=True, padx=24, pady=20)
         self.reg(inner, "card")
 
-        # Статус
         hero = tk.Frame(inner, bg=C["card"])
         hero.pack(fill="x", pady=(0, 6))
         self.reg(hero, "card")
@@ -1044,7 +981,6 @@ class PulseAuto:
         self.hotkey_status.pack(fill="x", pady=(0, 12))
         self.reg(self.hotkey_status, "card", "muted")
 
-        # Прогресс — тонкая линия
         self.progress_bar = tk.Frame(inner, bg=C["track"], height=2, bd=0, highlightthickness=0)
         self.progress_bar.pack(fill="x", pady=(0, 16))
         self.reg(self.progress_bar, "track")
@@ -1052,7 +988,6 @@ class PulseAuto:
         self.progress_fill.place(x=0, y=0, relheight=1, relwidth=0)
         self.reg(self.progress_fill, "accent")
 
-        # Окно
         tk.Label(inner, text="Целевое окно", font=("Segoe UI", 9),
                  bg=C["card"], fg=C["muted"], anchor="w").pack(fill="x", pady=(0, 6))
         self.reg(inner.winfo_children()[-1], "card", "muted")
@@ -1088,7 +1023,6 @@ class PulseAuto:
         self.reg(self.refresh_btn, "btn", "muted")
         self._hover_text(self.refresh_btn, C["btn"], C["btn_hover"], C["muted"], C["fg"])
 
-        # Кнопки СТАРТ/СТОП
         bf = tk.Frame(inner, bg=C["card"])
         bf.pack(fill="x", pady=(4, 8))
         self.reg(bf, "card")
@@ -1109,7 +1043,6 @@ class PulseAuto:
         self.reg(self.stop_btn, "btn", "muted")
         self._hover(self.stop_btn, C["btn"], C["btn_hover"])
 
-        # Быстрый тест
         test_row = tk.Frame(inner, bg=C["card"])
         test_row.pack(fill="x", pady=(8, 0))
         self.reg(test_row, "card")
@@ -1156,7 +1089,6 @@ class PulseAuto:
             self._hover(b, C["btn"], C["btn_hover"])
             self.quick_mode_btns[v] = b
 
-        # Тонкий разделитель
         sep = tk.Frame(inner, bg=C["border"], height=1)
         sep.pack(fill="x", pady=(0, 14))
         self.reg(sep, "border")
@@ -1236,7 +1168,6 @@ class PulseAuto:
         self._update_quick_mode_btns()
         self._update_quick_mouse_btns()
 
-    # ---- Быстрая панель ----
     def _update_quick_layout(self):
         mode = self.action_var.get() if hasattr(self, "action_var") else "single"
         for w in (self.quick_mouse_label, self.quick_mouse_row,
@@ -1349,10 +1280,6 @@ class PulseAuto:
         self.root.after(2500, self._update_hotkey_status)
 
     def _toggle_snow(self):
-        if not self._snow_allowed():
-            messagebox.showinfo("Снег", "Снег доступен только зимой.\n"
-                                          "Включите тест-режим в настройках.")
-            return
         cur = self.settings.get("snow_intensity","medium")
         new = "off" if cur != "off" else "medium"
         self.settings["snow_intensity"] = new; self.snow_intensity_var.set(new)
@@ -1363,10 +1290,7 @@ class PulseAuto:
     def _update_snow_toggle_btn(self):
         try:
             cur = self.settings.get("snow_intensity","medium")
-            allowed = self._snow_allowed()
-            if not allowed:
-                self.snow_toggle_btn.config(text="❄", fg=self.C()["muted"])
-            elif cur == "off":
+            if cur == "off":
                 self.snow_toggle_btn.config(text="❄", fg=self.C()["muted"])
             else:
                 self.snow_toggle_btn.config(text="❄", fg=self.C()["accent"])
@@ -1387,7 +1311,6 @@ class PulseAuto:
         except Exception: pass
 
     def _hover_text(self, w, normal_bg, hover_bg, normal_fg, hover_fg):
-        """Мягкий hover — только цвет текста меняется, фон почти не двигается."""
         try:
             def enter(e):
                 try:
@@ -1403,9 +1326,6 @@ class PulseAuto:
             w.bind("<Leave>", leave, add="+")
         except Exception: pass
 
-    # ============================================================
-    # SETTINGS — МИНИМАЛИСТИЧНЫЕ
-    # ============================================================
     def _build_settings_once(self):
         if self._settings_built: return
         self._settings_built = True
@@ -1999,12 +1919,6 @@ class PulseAuto:
         self.root.after(100, self._update_bg_preview)
 
         body2 = self._card(parent, "Снег")
-        season_text = "✓ Сейчас зима" if is_winter() else "⚠ Сейчас не зима — заблокирован"
-        season_color = "success" if is_winter() else "warning"
-        self.season_label = tk.Label(body2, text=season_text, font=("Segoe UI", 9),
-                                       bg=C["card"], fg=C[season_color], anchor="w")
-        self.season_label.pack(fill="x", pady=(0, 8))
-        self.reg(self.season_label, "card", season_color)
 
         snow_row = tk.Frame(body2, bg=C["card"]); snow_row.pack(fill="x", pady=(0, 8))
         self.reg(snow_row, "card")
@@ -2019,15 +1933,6 @@ class PulseAuto:
             self._hover_text(b, C["btn"], C["btn_hover"], C["muted"], C["fg"])
             self.snow_btns[v] = b
         self._upd_snow_btn_styles()
-
-        cb = tk.Checkbutton(body2, text="Разрешить вне сезона (для теста)",
-                             variable=self.snow_ignore_var,
-                             command=self._on_snow_ignore_change,
-                             font=("Segoe UI", 9), bg=C["card"], fg=C["muted"],
-                             selectcolor=C["accent"], activebackground=C["card"],
-                             activeforeground=C["fg"], relief="flat", bd=0, anchor="w")
-        cb.pack(anchor="w", pady=(4, 0))
-        self.reg(cb, "card", "muted")
 
     def build_tab_history(self, parent):
         C = self.C()
@@ -2133,10 +2038,6 @@ class PulseAuto:
         self._populate_log()
         self.save_stats()
 
-    def _on_snow_ignore_change(self):
-        self.settings["snow_ignore_season"] = bool(self.snow_ignore_var.get())
-        self._update_snow_toggle_btn()
-
     def _upd_dim(self, v):
         try:
             self.settings["bg_dim"] = float(v)
@@ -2145,9 +2046,6 @@ class PulseAuto:
         except Exception: pass
 
     def _set_snow(self, val):
-        if val != "off" and not self._snow_allowed():
-            messagebox.showinfo("Снег", "Снег доступен только зимой.")
-            return
         self.snow_intensity_var.set(val); self.settings["snow_intensity"] = val
         if self.snow: self.snow.start(val)
         self._upd_snow_btn_styles(); self._update_snow_toggle_btn()
@@ -2421,7 +2319,6 @@ class PulseAuto:
             messagebox.showwarning("Бинды", "Не распознано."); return
         self.settings["hotkey_start"] = ns; self.settings["hotkey_stop"] = nt
         self.settings["snow_intensity"] = self.snow_intensity_var.get()
-        self.settings["snow_ignore_season"] = bool(self.snow_ignore_var.get())
         self.settings["sound_enabled"] = bool(self.sound_enabled_var.get())
         self.settings["start_delay"] = int(self.start_delay_var.get())
         self.hotkeys.start(ns, nt)
@@ -2450,7 +2347,6 @@ class PulseAuto:
             self.bind_start_var.set(s.get("hotkey_start","F6"))
             self.bind_stop_var.set(s.get("hotkey_stop","F7"))
             self.snow_intensity_var.set(s.get("snow_intensity","medium"))
-            self.snow_ignore_var.set(bool(s.get("snow_ignore_season", False)))
             self.start_delay_var.set(int(s.get("start_delay",0)))
             self.sound_enabled_var.set(bool(s.get("sound_enabled",False)))
             self.apply_theme()
@@ -2471,7 +2367,7 @@ class PulseAuto:
             "repeat_mode": "infinite", "repeat_count": 100,
             "hotkey_start": "F6", "hotkey_stop": "F7", "duration": 0,
             "background": "", "bg_dim": 0.30, "theme": "dark",
-            "snow_intensity": "medium", "snow_ignore_season": False,
+            "snow_intensity": "medium",
             "start_delay": 0, "sound_enabled": False,
         }
         self.settings.update(defaults)
@@ -2482,10 +2378,10 @@ class PulseAuto:
         self.duration_var.set(0); self.theme_var.set("dark")
         self.bg_dim_var.set(0.30)
         self.bind_start_var.set("F6"); self.bind_stop_var.set("F7")
-        self.snow_intensity_var.set("medium"); self.snow_ignore_var.set(False)
+        self.snow_intensity_var.set("medium")
         self.start_delay_var.set(0); self.sound_enabled_var.set(False)
         self.apply_theme(); self._apply_background()
-        if self.snow: self.snow.start("medium" if self._snow_allowed() else "off")
+        if self.snow: self.snow.start("medium")
         if self.settings_visible: self._rebuild_action_content()
         self._update_quick_layout()
         self._update_quick_mode_btns()
