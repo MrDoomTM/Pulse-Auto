@@ -107,7 +107,7 @@ class SnowOverlay:
         self.flakes = []; self.running = False; self.after_id = None
         self.images = {}; self._t = 0
         self._gen_images()
-        self._make_clickthrough()
+        # НЕ вызываем _make_clickthrough() здесь — окно ещё не показано
         self._sync_geometry()
         root.bind("<Configure>", self._on_root_configure, add="+")
         self.win.withdraw()
@@ -175,15 +175,23 @@ class SnowOverlay:
         return ImageTk.PhotoImage(img)
 
     def _make_clickthrough(self):
+        """Делает окно прозрачным для кликов. Вызывать после deiconify()."""
         try:
-            GWL_EXSTYLE = -20; WS_EX_LAYERED = 0x80000; WS_EX_TRANSPARENT = 0x20
-            WS_EX_TOOLWINDOW = 0x80; WS_EX_NOACTIVATE = 0x08000000
-            hwnd = self.win.winfo_id(); user32 = ctypes.windll.user32
+            GWL_EXSTYLE = -20
+            WS_EX_LAYERED = 0x80000
+            WS_EX_TRANSPARENT = 0x20
+            WS_EX_TOOLWINDOW = 0x80
+            WS_EX_NOACTIVATE = 0x08000000
+            self.win.update_idletasks()
+            hwnd = self.win.winfo_id()
+            user32 = ctypes.windll.user32
             styles = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-            user32.SetWindowLongW(hwnd, GWL_EXSTYLE,
-                                   styles | WS_EX_LAYERED | WS_EX_TRANSPARENT
-                                   | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
-        except Exception: pass
+            new_styles = styles | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new_styles)
+            # Принудительно применяем стили — иначе Windows иногда их «теряет»
+            user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+        except Exception as e:
+            print("clickthrough:", e)
 
     def _sync_geometry(self):
         try:
@@ -205,8 +213,12 @@ class SnowOverlay:
             return
         self._sync_geometry()
         try:
-            self.win.deiconify(); self.win.lift()
+            self.win.deiconify()
+            self.win.lift()
+            self.win.update_idletasks()
         except Exception: pass
+        # ВАЖНО: применяем клик-сквозь каждый раз после показа
+        self._make_clickthrough()
         self.running = True
         try:
             w = max(self.win.winfo_width(), 1280); h = max(self.win.winfo_height(), 920)
@@ -268,7 +280,9 @@ class SnowOverlay:
             try: self.canvas.delete(f["id"])
             except Exception: pass
         self.flakes = []
-        try: self.win.withdraw()
+        try:
+            self.win.attributes("-topmost", False)
+            self.win.withdraw()
         except Exception: pass
 
 
